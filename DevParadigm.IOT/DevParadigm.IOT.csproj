@@ -2,6 +2,13 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\DevParadigm\DevParadigm\DevParadigm.csproj" />
+    <ProjectReference Include="..\DevParadigm.IOT.Abstractions\DevParadigm.IOT.Abstractions.csproj" />
+    <ProjectReference Include="..\DevParadigm.IOT.Flows\DevParadigm.IOT.Flows.fsproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NModbus" Version="3.0.81" />
+    <PackageReference Include="S7netplus" Version="0.20.0" />
   </ItemGroup>
 
   <PropertyGroup>
