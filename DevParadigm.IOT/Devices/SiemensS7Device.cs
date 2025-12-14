@@ -1,6 +1,9 @@
 using DevParadigm.IOT.Abstractions;
+using DevParadigm.IOT.Abstractions.Config;
 using S7.Net;
 using System;
+using System.Linq;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 
 namespace DevParadigm.IOT.Devices
@@ -8,53 +11,81 @@ namespace DevParadigm.IOT.Devices
     public class SiemensS7Device : IDevice
     {
         private readonly Plc _plc;
-        public string DeviceId { get; }
-        public string DeviceName { get; }
+        private readonly IoTDeviceConfig _config;
+
+        public string DeviceId => _config.DeviceId;
+        public string DeviceName => _config.DeviceName;
 
         public bool IsConnected => _plc != null && _plc.IsConnected;
 
-        public SiemensS7Device(string deviceId, string deviceName, CpuType cpu, string ip, short rack, short slot)
+        public SiemensS7Device(IoTDeviceConfig config)
         {
-            DeviceId = deviceId;
-            DeviceName = deviceName;
-            _plc = new Plc(cpu, ip, rack, slot);
+            _config = config;
+
+            var cpuType = Enum.Parse<CpuType>(config.Options.GetValueOrDefault("CpuType", "S71200"));
+            var rack = short.Parse(config.Options.GetValueOrDefault("Rack", "0"));
+            var slot = short.Parse(config.Options.GetValueOrDefault("Slot", "1"));
+
+            _plc = new Plc(cpuType, config.IpAddress, rack, slot);
+        }
+
+        public string GetTagAddress(string tagName)
+        {
+            var tag = _config.Tags.FirstOrDefault(t => t.Name == tagName);
+            return tag?.Address ?? tagName;
         }
 
         public async Task EmergencyStopAsync()
         {
-            // 实际场景通常是写入某个特定的急停地址
-            // 这里为了演示，假设写入 M0.0 为 true 触发急停
+            // 尝试查找名为 "EmergencyStop" 的 Tag，如果没找到则使用默认地址
+            var address = GetTagAddress("EmergencyStop");
+            if (address == "EmergencyStop") address = "M0.0"; // 默认 fallback
+
             if (!IsConnected) await ConnectAsync();
-            await _plc.WriteAsync("M0.0", true);
+            await _plc.WriteAsync(address, true);
             Console.WriteLine($"[{DeviceName}] Emergency Stop Triggered!");
         }
 
         public async Task<bool> CheckSafetyAsync()
         {
+            var address = GetTagAddress("SafetyStatus");
+            if (address == "SafetyStatus") address = "M0.1"; // 默认 fallback
+
             if (!IsConnected) await ConnectAsync();
-            // 假设读取 M0.1 作为安全状态信号
-            // 实际可能需要读取多个传感器状态
-            var isSafe = (bool)await _plc.ReadAsync("M0.1");
-            return isSafe;
+            try 
+            {
+                var result = await _plc.ReadAsync(address);
+                return Convert.ToBoolean(result);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
-        public async Task<T> ReadAsync<T>(string address)
+        public async Task<T> ReadAsync<T>(string addressOrTag)
         {
             if (!IsConnected) await ConnectAsync();
+            
+            // 尝试解析为 Tag 地址
+            var actualAddress = GetTagAddress(addressOrTag);
+            
             // S7.Net 支持泛型读取
-            var result = await _plc.ReadAsync(address);
+            var result = await _plc.ReadAsync(actualAddress);
+            if (result == null) return default!;
             return (T)Convert.ChangeType(result, typeof(T));
         }
 
-        public async Task WriteAsync<T>(string address, T value)
+        public async Task WriteAsync<T>(string addressOrTag, T value)
         {
             if (!IsConnected) await ConnectAsync();
-            await _plc.WriteAsync(address, value);
+            if (value == null) throw new ArgumentNullException(nameof(value));
+            var actualAddress = GetTagAddress(addressOrTag);
+            await _plc.WriteAsync(actualAddress, value);
         }
 
         public async Task SendInteractionRequestAsync(string message, string code)
         {
-            // 模拟发送到 HMI，例如写入某个 DB 块的字符串区域
             Console.WriteLine($"[{DeviceName}] HMI Interaction Request: {message} (Code: {code})");
             await Task.CompletedTask;
         }

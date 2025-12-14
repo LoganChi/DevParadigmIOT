@@ -1,6 +1,8 @@
 using DevParadigm.IOT.Abstractions;
+using DevParadigm.IOT.Abstractions.Config;
 using NModbus;
 using System;
+using System.Linq;
 using System.Net.Sockets;
 using System.Threading.Tasks;
 
@@ -10,56 +12,67 @@ namespace DevParadigm.IOT.Devices
     {
         private readonly TcpClient _tcpClient;
         private readonly IModbusMaster _master;
-        private readonly string _ip;
-        private readonly int _port;
+        private readonly IoTDeviceConfig _config;
         private readonly byte _slaveId;
 
-        public string DeviceId { get; }
-        public string DeviceName { get; }
+        public string DeviceId => _config.DeviceId;
+        public string DeviceName => _config.DeviceName;
 
         public bool IsConnected => _tcpClient != null && _tcpClient.Connected;
 
-        public ModbusDevice(string deviceId, string deviceName, string ip, int port = 502, byte slaveId = 1)
+        public ModbusDevice(IoTDeviceConfig config)
         {
-            DeviceId = deviceId;
-            DeviceName = deviceName;
-            _ip = ip;
-            _port = port;
-            _slaveId = slaveId;
+            _config = config;
+            
+            _slaveId = byte.Parse(config.Options.GetValueOrDefault("SlaveId", "1"));
             
             _tcpClient = new TcpClient();
             var factory = new ModbusFactory();
             _master = factory.CreateMaster(_tcpClient);
         }
 
+        public string GetTagAddress(string tagName)
+        {
+            var tag = _config.Tags.FirstOrDefault(t => t.Name == tagName);
+            return tag?.Address ?? tagName;
+        }
+
         private async Task EnsureConnectionAsync()
         {
             if (!_tcpClient.Connected)
             {
-                await _tcpClient.ConnectAsync(_ip, _port);
+                await _tcpClient.ConnectAsync(_config.IpAddress, _config.Port);
             }
         }
 
         public async Task EmergencyStopAsync()
         {
             await EnsureConnectionAsync();
-            // Write to a specific Coil for E-Stop (e.g., Coil 0)
-            await _master.WriteSingleCoilAsync(_slaveId, 0, true);
-            Console.WriteLine($"[{DeviceName}] Emergency Stop Triggered via Modbus Coil 0!");
+            var addressStr = GetTagAddress("EmergencyStop");
+            if (addressStr == "EmergencyStop") addressStr = "0"; // Default Coil 0
+
+            ushort address = ushort.Parse(addressStr);
+            await _master.WriteSingleCoilAsync(_slaveId, address, true);
+            Console.WriteLine($"[{DeviceName}] Emergency Stop Triggered via Modbus Coil {address}!");
         }
 
         public async Task<bool> CheckSafetyAsync()
         {
             await EnsureConnectionAsync();
-            // Read Coil 1 for safety status
-            var result = await _master.ReadCoilsAsync(_slaveId, 1, 1);
+            var addressStr = GetTagAddress("SafetyStatus");
+            if (addressStr == "SafetyStatus") addressStr = "1"; // Default Coil 1
+
+            ushort address = ushort.Parse(addressStr);
+            var result = await _master.ReadCoilsAsync(_slaveId, address, 1);
             return result[0];
         }
 
-        public async Task<T> ReadAsync<T>(string address)
+        public async Task<T> ReadAsync<T>(string addressOrTag)
         {
             await EnsureConnectionAsync();
-            ushort startAddress = ushort.Parse(address);
+            
+            var addressStr = GetTagAddress(addressOrTag);
+            ushort startAddress = ushort.Parse(addressStr);
 
             if (typeof(T) == typeof(bool))
             {
@@ -81,10 +94,12 @@ namespace DevParadigm.IOT.Devices
             throw new NotSupportedException($"Type {typeof(T).Name} not supported for simple Modbus read yet.");
         }
 
-        public async Task WriteAsync<T>(string address, T value)
+        public async Task WriteAsync<T>(string addressOrTag, T value)
         {
             await EnsureConnectionAsync();
-            ushort startAddress = ushort.Parse(address);
+            
+            var addressStr = GetTagAddress(addressOrTag);
+            ushort startAddress = ushort.Parse(addressStr);
 
             if (value is bool bVal)
             {
@@ -102,10 +117,8 @@ namespace DevParadigm.IOT.Devices
 
         public async Task SendInteractionRequestAsync(string message, string code)
         {
-             // Modbus usually doesn't handle strings well without mapping registers.
-             // We'll just log it here.
-             Console.WriteLine($"[{DeviceName}] Interaction: {message}");
-             await Task.CompletedTask;
+            Console.WriteLine($"[{DeviceName}] HMI Interaction Request: {message} (Code: {code})");
+            await Task.CompletedTask;
         }
     }
 }

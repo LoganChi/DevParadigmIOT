@@ -35,5 +35,10 @@ namespace DevParadigm.IOT.Abstractions
         /// 发送交互确认请求
         /// </summary>
         Task SendInteractionRequestAsync(string message, string code);
+
+        /// <summary>
+        /// 获取数据点物理地址
+        /// </summary>
+        string GetTagAddress(string tagName);
     }
 }
