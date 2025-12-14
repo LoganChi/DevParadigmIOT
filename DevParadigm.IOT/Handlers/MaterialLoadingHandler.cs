@@ -5,6 +5,7 @@ using DevParadigm.Interface;
 using DevParadigm.IOT.Abstractions;
 using DevParadigm.IOT.Contexts;
 using DevParadigm.IOT.Models;
+using DevParadigm.IOT.Flows;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -26,24 +27,26 @@ namespace DevParadigm.IOT.Handlers
 
         protected override async Task<ApiResult<bool>> ValidateIoTLogicAsync(LoadingInput input, IoTContext context)
         {
-            // 业务校验逻辑：检查设备是否就绪
-            // 假设读取地址 "DB1.DBX0.0" (Siemens) 或 "100" (Modbus) 表示 Ready
-            // 这里为了通用，使用假设的地址 "ReadyStatus"
-            // 注意：实际地址需根据设备类型配置
+            // 使用 F# 逻辑进行快速预检 (例如只检查 Ready 信号)
+            // 这里演示如何调用 F# 的通用读+检查
             
-            try 
+            // 注意：这里为了演示，硬编码了地址
+            var checkFlow = IoTFlow.Runner.CreateRead<bool>("ReadyStatus");
+            var (success, isReady, error) = await IoTFlow.Runner.RunAsync(Device, checkFlow);
+
+            if (!success)
             {
-                // 模拟检查
-                // var isReady = await Device.ReadAsync<bool>("ReadyStatus");
-                // if (!isReady) return ApiResult<bool>.Fail("设备未就绪");
-                
-                await Task.Delay(10); // 模拟IO耗时
-                return ApiResult<bool>.Ok(true);
+                // 读取失败，可能是通讯故障
+                return ApiResult<bool>.Fail($"预检通讯失败: {error}");
             }
-            catch (Exception ex)
+
+            if (!isReady)
             {
-                return ApiResult<bool>.Fail($"设备状态检查异常: {ex.Message}");
+                // 设备逻辑状态未就绪
+                return ApiResult<bool>.Fail("设备未就绪 (ReadyStatus=false)");
             }
+
+            return ApiResult<bool>.Ok(true);
         }
 
         protected override async Task<LoadingResult> ExecuteIoTProcessAsync(
@@ -52,35 +55,25 @@ namespace DevParadigm.IOT.Handlers
             IoTContext context, 
             CancellationToken cancellationToken)
         {
-            // 1. 启动上料电机
-            await Device.WriteAsync("MotorStart", true);
-            
-            // 2. 等待物料到位 (模拟轮询)
-            bool materialArrived = false;
-            for (int i = 0; i < 10; i++)
+            // 调用 F# 定义的完整工序流 (包含了重试、轮询、安全检查等复杂逻辑)
+            var processFlow = MaterialFlows.loadingProcess(
+                readyAddr: "ReadyStatus",
+                motorAddr: "MotorStart",
+                sensorAddr: "SensorArrived"
+            );
+
+            var (success, resultMsg, errorMsg) = await IoTFlow.Runner.RunAsync(Device, processFlow);
+
+            if (!success)
             {
-                // 假设 "SensorArrived" 是到位传感器地址
-                // materialArrived = await Device.ReadAsync<bool>("SensorArrived");
-                
-                // 模拟
-                await Task.Delay(500, cancellationToken);
-                if (i > 5) materialArrived = true; // 模拟第6次到位
-
-                if (materialArrived) break;
-            }
-
-            // 3. 停止电机
-            await Device.WriteAsync("MotorStart", false);
-
-            if (!materialArrived)
-            {
-                throw new Exception("上料超时，物料未到位");
+                // 工序执行失败 (超时、错误等)
+                throw new Exception($"工序执行失败: {errorMsg}");
             }
 
             return new LoadingResult
             {
                 Success = true,
-                Message = $"物料 {input.MaterialId} 上料成功",
+                Message = $"{resultMsg} (Material: {input.MaterialId})",
                 CompletedAt = DateTime.Now
             };
         }
