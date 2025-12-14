@@ -7,11 +7,14 @@
 
   <ItemGroup>
     <Compile Include="Library.fs" />
+    <Compile Include="DeviceValidation.fs" />
     <Compile Include="MaterialFlows.fs" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\DevParadigm.IOT.Abstractions\DevParadigm.IOT.Abstractions.csproj" />
+    <ProjectReference Include="..\..\DevParadigm\DevParadigm\DevParadigm.csproj" />
+    <ProjectReference Include="..\..\DevParadigm\BusinessValidation\BusinessValidation.fsproj" />
   </ItemGroup>
 
 </Project>

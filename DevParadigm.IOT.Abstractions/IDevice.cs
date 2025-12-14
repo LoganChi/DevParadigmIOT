@@ -32,7 +32,7 @@ namespace DevParadigm.IOT.Abstractions
         Task WriteAsync<T>(string address, T value);
 
         /// <summary>
-        /// 发送交互确认请求到 HMI
+        /// 发送交互确认请求
         /// </summary>
         Task SendInteractionRequestAsync(string message, string code);
     }
