@@ -20,17 +20,15 @@ namespace DevParadigm.IOT.Handlers
             IRepository<LoadingTask, Guid> repository,
             ITransactionManager transactionManager,
             object dbContext,
-            IDevice device)
-            : base(validator, entityBuilder, repository, transactionManager, dbContext, device)
+            IDeviceManager deviceManager)
+            : base(validator, entityBuilder, repository, transactionManager, dbContext, deviceManager)
         {
         }
 
         protected override async Task<ApiResult<bool>> ValidateIoTLogicAsync(LoadingInput input, IoTContext context)
         {
             // 使用 F# 逻辑进行快速预检 (例如只检查 Ready 信号)
-            // 这里演示如何调用 F# 的通用读+检查
-            
-            // 注意：这里为了演示，硬编码了地址
+            // 地址现在是逻辑名称，Device 实现会自动查找 Config
             var checkFlow = IoTFlow.Runner.CreateRead<bool>("ReadyStatus");
             var (success, isReady, error) = await IoTFlow.Runner.RunAsync(Device, checkFlow);
 
@@ -56,6 +54,7 @@ namespace DevParadigm.IOT.Handlers
             CancellationToken cancellationToken)
         {
             // 调用 F# 定义的完整工序流 (包含了重试、轮询、安全检查等复杂逻辑)
+            // 使用配置中的逻辑 Tag 名称
             var processFlow = MaterialFlows.loadingProcess(
                 readyAddr: "ReadyStatus",
                 motorAddr: "MotorStart",

@@ -4,6 +4,7 @@ namespace DevParadigm.IOT.Models
 {
     public class LoadingInput
     {
+        public string DeviceId { get; set; } = "PLC01"; // Default or required
         public required string MaterialId { get; set; }
         public int Quantity { get; set; }
     }

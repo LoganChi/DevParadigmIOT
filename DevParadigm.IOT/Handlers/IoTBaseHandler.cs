@@ -8,6 +8,7 @@ using DevParadigm.IOT.Contexts;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -23,7 +24,8 @@ namespace DevParadigm.IOT.Handlers
         where TEntity : class
         where TOutput : class
     {
-        protected readonly IDevice Device;
+        protected readonly IDeviceManager DeviceManager;
+        protected IDevice? Device { get; private set; }
 
         protected IoTBaseHandler(
             IUnifiedGradedValidator validator,
@@ -31,10 +33,10 @@ namespace DevParadigm.IOT.Handlers
             IRepository<TEntity, Guid> repository,
             ITransactionManager transactionManager,
             object dbContext,
-            IDevice device)
+            IDeviceManager deviceManager)
             : base(validator, entityBuilder, repository, transactionManager, dbContext)
         {
-            Device = device;
+            DeviceManager = deviceManager;
         }
 
         /// <summary>
@@ -42,6 +44,22 @@ namespace DevParadigm.IOT.Handlers
         /// </summary>
         protected override async Task<ApiResult<bool>> ValidateBusinessLogicAsync(TInput input, BusinessUnit context)
         {
+            // 0. 初始化设备
+            if (Device == null)
+            {
+                var deviceId = GetDeviceIdFromInput(input);
+                if (string.IsNullOrEmpty(deviceId))
+                {
+                    return ApiResult<bool>.Fail("无法识别设备ID (DeviceId not found in input)");
+                }
+
+                Device = DeviceManager.GetDevice(deviceId);
+                if (Device == null)
+                {
+                    return ApiResult<bool>.Fail($"找不到设备: {deviceId}");
+                }
+            }
+
             var iotContext = new IoTContext(context);
             iotContext.Device = Device;
 
@@ -62,6 +80,18 @@ namespace DevParadigm.IOT.Handlers
             return ApiResult<bool>.Ok(true);
         }
 
+        private string? GetDeviceIdFromInput(TInput input)
+        {
+            // 尝试通过反射获取 DeviceId 属性
+            var prop = typeof(TInput).GetProperty("DeviceId", BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (prop != null)
+            {
+                var val = prop.GetValue(input);
+                return val?.ToString();
+            }
+            return null;
+        }
+
         /// <summary>
         /// 覆盖非强制校验处理，注入交互提醒逻辑
         /// </summary>
@@ -76,7 +106,10 @@ namespace DevParadigm.IOT.Handlers
                 // 这里简单模拟，实际可能需要解析结构化错误
                 if (failure.Key.Contains("Interaction") || failure.Value.Contains("确认"))
                 {
-                    await Device.SendInteractionRequestAsync(failure.Value, "INTERACTION_REQ");
+                    if (Device != null)
+                    {
+                        await Device.SendInteractionRequestAsync(failure.Value, "INTERACTION_REQ");
+                    }
                     // 在工业场景中，这里可能需要等待信号，或者直接记录日志并继续
                     // 若需要人工确认，通常流程会挂起或分步执行。
                     // 这里默认记录并继续，或者由子类决定
@@ -96,56 +129,29 @@ namespace DevParadigm.IOT.Handlers
             CancellationToken cancellationToken)
         {
             var iotContext = new IoTContext(context);
-            
-            // 获取重试策略配置 (可从 Input 或 Config 获取)
-            int maxRetries = 3;
-            int currentRetry = 0;
-            TimeSpan delay = TimeSpan.FromSeconds(1);
-
-            while (true)
+            if (Device == null)
             {
-                try
-                {
-                    iotContext.CurrentRetryCount = currentRetry;
-                    return await ExecuteIoTProcessAsync(entity, input, iotContext, cancellationToken);
-                }
-                catch (Exception ex)
-                {
-                    currentRetry++;
-                    if (currentRetry > maxRetries)
-                    {
-                        // 抛出异常前可以记录重试失败日志
-                        throw new Exception($"操作重试 {maxRetries} 次后失败: {ex.Message}", ex);
-                    }
-
-                    // 这里可以记录重试日志
-                    // Logger.LogWarning(...) 
-                    
-                    await Task.Delay(delay, cancellationToken);
-                }
+                throw new InvalidOperationException("Device not initialized before execution.");
             }
+            iotContext.Device = Device;
+            
+            return await ExecuteIoTProcessAsync(entity, input, iotContext, cancellationToken);
         }
 
-        /// <summary>
-        /// [抽象] IoT 特定业务逻辑校验 (通常调用 F# 库)
-        /// </summary>
+        // 抽象方法定义
         protected abstract Task<ApiResult<bool>> ValidateIoTLogicAsync(TInput input, IoTContext context);
-
-        /// <summary>
-        /// [抽象] IoT 核心处理流程 (替代 ExecuteDataOperationAsync)
-        /// </summary>
+        
         protected abstract Task<TOutput> ExecuteIoTProcessAsync(
             TEntity entity, 
             TInput input, 
             IoTContext context, 
             CancellationToken cancellationToken);
-
-        /// <summary>
-        /// [虚方法] 默认设备安全检查
-        /// </summary>
+        
         protected virtual async Task<bool> CheckDeviceSafetyAsync(IoTContext context)
         {
-            return await Device.CheckSafetyAsync();
+            // 默认实现调用设备的 CheckSafetyAsync
+            if (context.Device == null) return false;
+            return await context.Device.CheckSafetyAsync();
         }
     }
 }
