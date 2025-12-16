@@ -8,6 +8,7 @@ using DevParadigm.IOT.DbContexts;
 using DevParadigm.IOT.Handlers;
 using DevParadigm.IOT.Models;
 using DevParadigm.IOT.Repositories;
+using DevParadigm.IOT.TestRunner;
 using DevParadigm.IOT.TestRunner.Mocks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -57,7 +58,8 @@ var host = builder.Build();
 // Start IoT Services (Connects to devices)
 await host.StartAsync();
 
-// 2. Execute Handler Logic
+// 2. Execute Logic
+Console.WriteLine("\n=== RUNNING MATERIAL LOADING HANDLER DEMO ===");
 var handler = host.Services.GetRequiredService<MaterialLoadingHandler>();
 
 var input = new LoadingInput
@@ -69,7 +71,6 @@ var input = new LoadingInput
 
 var userInfo = new UserInfo("TEST_USER", "Test Runner", 1);
 
-Console.WriteLine("Starting Material Loading Process...");
 try
 {
     var result = await handler.ExecuteAsync(input, userInfo);
